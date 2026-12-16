@@ -10,7 +10,6 @@ import (
 	"github.com/QuantumNous/new-api/relaykit/relayconvert/internal/convdiag"
 	kitutil "github.com/QuantumNous/new-api/relaykit/relayconvert/kitutil"
 	"github.com/QuantumNous/new-api/relaykit/relayconvert/reasoning"
-	"github.com/samber/lo"
 	"github.com/QuantumNous/new-api/relaykit/types"
 )
 
@@ -284,17 +283,6 @@ func ClaudeMessagesRequestToOpenAIChat(ctx context.Context, claudeRequest dto.Cl
 	}
 
 	openAIRequest.Messages = openAIMessages
-
-	// Anthropic Messages clients have no stream_options field. Without
-	// include_usage, OpenAI-compatible upstreams (SGLang, vLLM) skip the final
-	// usage-only chunk, leaving the chat→Claude response converter's deferred
-	// close unresolved — the stream then ends without message_delta/message_stop.
-	// Mirror the injection the plain OpenAI channel performs in
-	// relay/channel/openai/adaptor.go ConvertClaudeRequest.
-	if lo.FromPtrOr(openAIRequest.Stream, false) && (openAIRequest.StreamOptions == nil || !openAIRequest.StreamOptions.IncludeUsage) {
-		openAIRequest.StreamOptions = &dto.StreamOptions{IncludeUsage: true}
-	}
-
 	return &openAIRequest, nil
 }
 

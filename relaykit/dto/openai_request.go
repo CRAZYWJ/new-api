@@ -74,12 +74,14 @@ type GeneralOpenAIRequest struct {
 	Store json.RawMessage `json:"store,omitempty"`
 	// Used by OpenAI to cache responses for similar requests to optimize your cache hit rates. Replaces the user field
 	PromptCacheKey       string          `json:"prompt_cache_key,omitempty"`
+	PromptCacheOptions   json.RawMessage `json:"prompt_cache_options,omitempty"`
 	PromptCacheRetention json.RawMessage `json:"prompt_cache_retention,omitempty"`
 	LogitBias            json.RawMessage `json:"logit_bias,omitempty"`
 	Metadata             json.RawMessage `json:"metadata,omitempty"`
 	Prediction           json.RawMessage `json:"prediction,omitempty"`
 	// gemini
-	ExtraBody json.RawMessage `json:"extra_body,omitempty"`
+	ExtraBody   json.RawMessage `json:"extra_body,omitempty"`
+	ImageConfig json.RawMessage `json:"imageConfig,omitempty"`
 	//xai
 	SearchParameters json.RawMessage `json:"search_parameters,omitempty"`
 	// OpenAI Chat web search.
@@ -344,7 +346,9 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 
 	isGPT5Model := IsOpenAIGPT5Model(modelName)
 	isGPT6SolLuna := isOpenAIModelSnapshot(modelName, "gpt-6-sol") || isOpenAIModelSnapshot(modelName, "gpt-6-luna")
-	if !isGPT5Model && !isGPT6SolLuna && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") {
+	isGPT61Terra := isOpenAIModelSnapshot(modelName, "gpt-6.1-terra")
+	isGPT62 := isOpenAIModelSnapshot(modelName, "gpt-6.2-astra") || isOpenAIModelSnapshot(modelName, "gpt-6.2-sol")
+	if !isGPT5Model && !isGPT6SolLuna && !isGPT61Terra && !isGPT62 && !isOpenAIModelSnapshot(modelName, "gpt-6-astra") && !isOpenAIModelSnapshot(modelName, "gpt-6.1-sol") {
 		return capabilities
 	}
 	capabilities.UseMaxCompletionTokens = true
@@ -353,14 +357,19 @@ func GetOpenAIChatCapabilities(modelName, reasoningEffort string) OpenAIChatCapa
 	// These standard GPT-5 models default to none and support sampling only
 	// without reasoning. Named variants (pro, codex, chat-latest, etc.) do not
 	// inherit this exception. GPT-6 Sol and Luna follow the same rule. GPT-6
-	// Astra never supports these parameters.
+	// Astra, GPT-6.1 Sol, GPT-6.2 Astra and GPT-6.2 Sol never support these
+	// parameters. GPT-6.1 Terra defaults to medium, so it keeps them only
+	// with an explicit none.
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.2
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.4
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra
 	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-luna
+	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-sol
+	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-terra
+	// https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra
 	supportsSampling := false
 	if reasoningEffort == "" || reasoningEffort == "none" {
-		supportsSampling = isGPT6SolLuna
+		supportsSampling = isGPT6SolLuna || (isGPT61Terra && reasoningEffort == "none")
 		for _, model := range []string{"gpt-5.1", "gpt-5.2", "gpt-5.4"} {
 			if isOpenAIModelSnapshot(modelName, model) {
 				supportsSampling = true
@@ -426,9 +435,26 @@ func (t ToolCallRequest) MarshalJSON() ([]byte, error) {
 type FunctionRequest struct {
 	Description string `json:"description,omitempty"`
 	Name        string `json:"name"`
-	Parameters  any    `json:"parameters,omitempty"`
-	Arguments   string `json:"arguments,omitempty"`
-	Strict      *bool  `json:"strict,omitempty"`
+	// Parameters keeps the client's schema bytes: upstreams generate
+	// arguments in schema property order, and a decoded map would sort it.
+	Parameters json.RawMessage `json:"parameters,omitempty"`
+	Arguments  string          `json:"arguments,omitempty"`
+	Strict     *bool           `json:"strict,omitempty"`
+}
+
+// UnmarshalJSON leaves a null parameters value out, as the former decoded
+// value did.
+func (f *FunctionRequest) UnmarshalJSON(data []byte) error {
+	type functionFields FunctionRequest
+	var fields functionFields
+	if err := kitutil.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if kitutil.GetJsonType(fields.Parameters) == "null" {
+		fields.Parameters = nil
+	}
+	*f = FunctionRequest(fields)
+	return nil
 }
 
 type StreamOptions struct {
@@ -1319,4 +1345,140 @@ func (r *OpenAIResponsesRequest) ParseInput() []MediaInput {
 	}
 
 	return mediaInputs
+}
+
+// ReplaceRemoteImageURLs rewrites http(s) image URLs inside chat message
+// content through the replace callback. data: URLs and non-image parts are
+// left untouched. The parsed-content cache is invalidated so later
+// ParseContent calls observe the rewritten URLs. The first callback error
+// aborts the walk.
+func (r *GeneralOpenAIRequest) ReplaceRemoteImageURLs(replace func(url string) (string, error)) error {
+	if r == nil || len(r.Messages) == 0 {
+		return nil
+	}
+	for i := range r.Messages {
+		if err := replaceMessageImageURLs(&r.Messages[i], replace); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func replaceMessageImageURLs(m *Message, replace func(url string) (string, error)) error {
+	if m == nil || m.Content == nil {
+		return nil
+	}
+	apply := func(u string) (string, bool, error) {
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			return u, false, nil
+		}
+		nu, err := replace(u)
+		if err != nil {
+			return "", false, err
+		}
+		return nu, true, nil
+	}
+	switch content := m.Content.(type) {
+	case []any:
+		for _, itemAny := range content {
+			item, ok := itemAny.(map[string]any)
+			if !ok {
+				continue
+			}
+			if t, _ := item["type"].(string); t != ContentTypeImageURL {
+				continue
+			}
+			switch v := item["image_url"].(type) {
+			case string:
+				nu, changed, err := apply(v)
+				if err != nil {
+					return err
+				}
+				if changed {
+					item["image_url"] = map[string]any{"url": nu}
+				}
+			case map[string]any:
+				u, _ := v["url"].(string)
+				if u == "" {
+					continue
+				}
+				nu, changed, err := apply(u)
+				if err != nil {
+					return err
+				}
+				if changed {
+					v["url"] = nu
+				}
+			}
+		}
+	case []MediaContent:
+		for i := range content {
+			part := &content[i]
+			if part.Type != ContentTypeImageURL {
+				continue
+			}
+			img := part.GetImageMedia()
+			if img == nil || img.Url == "" {
+				continue
+			}
+			nu, changed, err := apply(img.Url)
+			if err != nil {
+				return err
+			}
+			if changed {
+				img.Url = nu
+				part.ImageUrl = img
+			}
+		}
+	}
+	m.parsedContent = nil
+	return nil
+}
+
+// ReplaceRemoteImageURLs rewrites http(s) URLs of input_image items in the
+// Responses API input through the replace callback. data: URLs are untouched.
+// The first callback error aborts the walk.
+func (r *OpenAIResponsesRequest) ReplaceRemoteImageURLs(replace func(url string) (string, error)) error {
+	if r == nil || r.Input == nil || kitutil.GetJsonType(r.Input) != "array" {
+		return nil
+	}
+	var items []map[string]any
+	if err := kitutil.Unmarshal(r.Input, &items); err != nil {
+		return nil
+	}
+	changed := false
+	for _, item := range items {
+		content, ok := item["content"].([]any)
+		if !ok {
+			continue
+		}
+		for _, partAny := range content {
+			part, ok := partAny.(map[string]any)
+			if !ok {
+				continue
+			}
+			if t, _ := part["type"].(string); t != "input_image" {
+				continue
+			}
+			u, _ := part["image_url"].(string)
+			if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+				continue
+			}
+			nu, err := replace(u)
+			if err != nil {
+				return err
+			}
+			part["image_url"] = nu
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	data, err := kitutil.Marshal(items)
+	if err != nil {
+		return err
+	}
+	r.Input = data
+	return nil
 }

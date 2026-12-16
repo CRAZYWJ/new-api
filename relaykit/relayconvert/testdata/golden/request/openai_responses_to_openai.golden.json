@@ -41,9 +41,6 @@
     }
   ],
   "stream": true,
-  "stream_options": {
-    "include_usage": true
-  },
   "max_completion_tokens": 1024,
   "tools": [
     {
@@ -52,6 +49,7 @@
         "description": "Get weather by city",
         "name": "get_weather",
         "parameters": {
+          "type": "object",
           "properties": {
             "city": {
               "type": "string"
@@ -59,8 +57,7 @@
           },
           "required": [
             "city"
-          ],
-          "type": "object"
+          ]
         }
       }
     }

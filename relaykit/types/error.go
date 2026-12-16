@@ -40,6 +40,9 @@ type ErrorCode string
 const (
 	ErrorCodeInvalidRequest         ErrorCode = "invalid_request"
 	ErrorCodeSensitiveWordsDetected ErrorCode = "sensitive_words_detected"
+	ErrorCodeRequestRejected        ErrorCode = "request_rejected"
+	ErrorCodeRequestPluginFailed    ErrorCode = "request_plugin_failed"
+	ErrorCodeResponseRejected       ErrorCode = "response_rejected"
 	ErrorCodeViolationFeeGrokCSAM   ErrorCode = "violation_fee.grok.csam"
 
 	// new api error
@@ -64,7 +67,10 @@ const (
 	ErrorCodeReadRequestBodyFailed ErrorCode = "read_request_body_failed"
 	ErrorCodeConvertRequestFailed  ErrorCode = "convert_request_failed"
 	ErrorCodeAccessDenied          ErrorCode = "access_denied"
-	ErrorCodeUnsupportedInputType  ErrorCode = "unsupported_input_type"
+	// ErrorCodeUnsupportedInputType is a fork-retained code: the inbound
+	// modality policy rejects requests whose latest turn carries a disabled
+	// input type.
+	ErrorCodeUnsupportedInputType ErrorCode = "unsupported_input_type"
 
 	// request error
 	ErrorCodeBadRequestBody ErrorCode = "bad_request_body"

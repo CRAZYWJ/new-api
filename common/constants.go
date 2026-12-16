@@ -136,6 +136,16 @@ var AutomaticEnableChannelEnabled = false
 var QuotaRemindEnabled = true
 var QuotaRemindThreshold = 1000
 
+// 内网图片预取：外部模型无法访问内网图片 URL，网关代为拉取并转成 data URL。
+// ImagePrefetchHostSuffixes 为逗号分隔的域名后缀白名单（如 aac.tech,aac.com）；
+// ImagePrefetchInternalChannelPrefixes 命中的渠道（内部部署）跳过预取，
+// 由其推理服务自行访问内网 URL。
+var ImagePrefetchEnabled = true
+var ImagePrefetchHostSuffixes = "aac.tech,aac.com"
+var ImagePrefetchInternalChannelPrefixes = "AAC"
+var ImagePrefetchMaxImageMB = 20
+var ImagePrefetchTimeoutSeconds = 10
+
 // PreConsumedQuota is retained for old option clients; token reservations now
 // use quota_setting.pre_consume_multiplier and the estimated input cost.
 var PreConsumedQuota = 500
@@ -172,6 +182,9 @@ var BatchUpdateInterval int
 var RelayTimeout int // unit is second
 
 var RelayIdleConnTimeout int // unit is second
+
+var RelayHTTP2PingIdleTimeout int // seconds without incoming frames before probing; 0 disables probes
+var RelayHTTP2PingTimeout int     // seconds to wait for a PING acknowledgement
 
 // RelayResponseHeaderTimeout limits how long the relay transport waits for the
 // upstream response headers after the request has been fully written.

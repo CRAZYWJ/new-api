@@ -149,37 +149,3 @@ func TestClaudeMessagesRequestToOpenAIChatKeepsParallelToolResultsContiguous(t *
 	require.NotNil(t, parts[0].GetImageMedia())
 	assert.Equal(t, dataURL, parts[0].GetImageMedia().Url)
 }
-
-func TestClaudeMessagesRequestToOpenAIChatForcesStreamUsage(t *testing.T) {
-	streamTrue := true
-	streamFalse := false
-	tests := []struct {
-		name        string
-		stream      *bool
-		wantOptions *dto.StreamOptions
-	}{
-		// Anthropic Messages requests carry no stream_options, so a streaming
-		// conversion must always come out with include_usage injected.
-		{name: "stream injects include_usage", stream: &streamTrue, wantOptions: &dto.StreamOptions{IncludeUsage: true}},
-		{name: "non-stream stays nil", stream: &streamFalse},
-		{name: "nil stream stays nil", stream: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			req := dto.ClaudeRequest{
-				Model:     "deepseek-v4-flash",
-				MaxTokens: loPtr(uint(128)),
-				Stream:    tt.stream,
-			}
-
-			got, err := ClaudeMessagesRequestToOpenAIChat(context.Background(), req, nil)
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantOptions, got.StreamOptions)
-		})
-	}
-}
-
-func loPtr[T any](v T) *T {
-	return &v
-}

@@ -101,6 +101,26 @@ func TestUsageFromChatUsagePreservesCacheCreationInputTokensAlone(t *testing.T) 
 	assert.Equal(t, 9, converted.InputTokensDetails.CacheCreationInputTokens)
 }
 
+func TestUsageFromChatUsageSyncsReasoningTokensToResponsesDetails(t *testing.T) {
+	usage := dto.Usage{
+		PromptTokens:     33,
+		CompletionTokens: 250,
+		TotalTokens:      283,
+		CompletionTokenDetails: dto.OutputTokenDetails{
+			ReasoningTokens: 168,
+		},
+	}
+
+	converted := UsageFromChatUsage(&usage)
+
+	assert.Equal(t, 168, converted.CompletionTokenDetails.ReasoningTokens)
+	require.NotNil(t, converted.OutputTokensDetails,
+		"chat-only upstreams must report reasoning_tokens at the Responses output_tokens_details position")
+	assert.Equal(t, 168, converted.OutputTokensDetails.ReasoningTokens)
+	assert.NotSame(t, &usage.CompletionTokenDetails, converted.OutputTokensDetails,
+		"converted details must not alias the source usage")
+}
+
 func TestChatCompletionsResponseToResponsesEmitsReasoningSummaryBeforeText(t *testing.T) {
 	message := dto.Message{Role: "assistant", Content: "final answer"}
 	message.ReasoningContent = lo.ToPtr("thinking summary")

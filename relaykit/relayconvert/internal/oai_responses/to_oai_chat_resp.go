@@ -220,14 +220,21 @@ func usageFromResponsesUsage(src *dto.Usage, createBillingSnapshot bool) *dto.Us
 	if src.InputTokensDetails != nil {
 		usage.PromptTokensDetails = src.InputTokensDetails.Clone()
 	}
-	if src.CompletionTokenDetails.ReasoningTokens != 0 ||
-		src.CompletionTokenDetails.TextTokens != 0 ||
-		src.CompletionTokenDetails.AudioTokens != 0 ||
-		src.CompletionTokenDetails.ImageTokens != 0 {
-		usage.CompletionTokenDetails.ReasoningTokens = src.CompletionTokenDetails.ReasoningTokens
-		usage.CompletionTokenDetails.TextTokens = src.CompletionTokenDetails.TextTokens
-		usage.CompletionTokenDetails.AudioTokens = src.CompletionTokenDetails.AudioTokens
-		usage.CompletionTokenDetails.ImageTokens = src.CompletionTokenDetails.ImageTokens
+	// Responses 响应把输出明细放在 output_tokens_details；原生 Responses
+	// 模型（GPT、电信）常只填这一处。Chat 输出约定用 completion_tokens_details，
+	// 两个位置都接受，缺一个时回退到另一个，保证跨模型字段一致。
+	completionDetails := src.CompletionTokenDetails
+	if completionDetails == (dto.OutputTokenDetails{}) && src.OutputTokensDetails != nil {
+		completionDetails = *src.OutputTokensDetails
+	}
+	if completionDetails.ReasoningTokens != 0 ||
+		completionDetails.TextTokens != 0 ||
+		completionDetails.AudioTokens != 0 ||
+		completionDetails.ImageTokens != 0 {
+		usage.CompletionTokenDetails.ReasoningTokens = completionDetails.ReasoningTokens
+		usage.CompletionTokenDetails.TextTokens = completionDetails.TextTokens
+		usage.CompletionTokenDetails.AudioTokens = completionDetails.AudioTokens
+		usage.CompletionTokenDetails.ImageTokens = completionDetails.ImageTokens
 	}
 	usage.ClaudeCacheCreation5mTokens = src.ClaudeCacheCreation5mTokens
 	usage.ClaudeCacheCreation1hTokens = src.ClaudeCacheCreation1hTokens

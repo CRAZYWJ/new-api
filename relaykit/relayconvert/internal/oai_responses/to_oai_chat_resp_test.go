@@ -121,6 +121,30 @@ func TestResponsesResponseToChatCompletionsPreservesReasoningSummary(t *testing.
 	assert.Equal(t, "final", chat.Choices[0].Message.StringContent())
 }
 
+func TestResponsesResponseToChatCompletionsUsageReadsOutputTokensDetails(t *testing.T) {
+	// 原生 Responses 模型把 reasoning 明细放在 output_tokens_details，
+	// chat 输出约定用 completion_tokens_details；转换后必须落到 chat 位置。
+	resp := &dto.OpenAIResponsesResponse{
+		ID:     "resp_1",
+		Model:  "gpt-test",
+		Status: []byte(`"completed"`),
+		Usage: &dto.Usage{
+			InputTokens:  9,
+			OutputTokens: 14,
+			TotalTokens:  23,
+			OutputTokensDetails: &dto.OutputTokenDetails{
+				ReasoningTokens: 11,
+			},
+		},
+	}
+
+	_, usage, err := ResponsesResponseToChatCompletionsResponse(resp, "chatcmpl_1")
+	require.NoError(t, err)
+	require.NotNil(t, usage)
+	assert.Equal(t, 11, usage.CompletionTokenDetails.ReasoningTokens,
+		"output_tokens_details.reasoning_tokens must reach chat completion_tokens_details")
+}
+
 func TestResponsesResponseToChatCompletionsSeparatesInterleavedOutputItems(t *testing.T) {
 	resp := &dto.OpenAIResponsesResponse{
 		ID:     "resp_1",

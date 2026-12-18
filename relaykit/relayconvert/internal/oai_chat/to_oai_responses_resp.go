@@ -196,6 +196,10 @@ func UsageFromChatUsage(src *dto.Usage) *dto.Usage {
 		src.CompletionTokenDetails.AudioTokens != 0 ||
 		src.CompletionTokenDetails.ImageTokens != 0 {
 		usage.CompletionTokenDetails = src.CompletionTokenDetails
+		// Responses 输出用 output_tokens_details 承载同一组明细；同步到协议标准
+		// 位置，这样经 Chat 转 Responses 的模型与原生 Responses 模型字段一致。
+		outputDetails := src.CompletionTokenDetails
+		usage.OutputTokensDetails = &outputDetails
 	}
 	usage.ClaudeCacheCreation5mTokens = src.ClaudeCacheCreation5mTokens
 	usage.ClaudeCacheCreation1hTokens = src.ClaudeCacheCreation1hTokens
